@@ -4,218 +4,148 @@ You can join in the development (Open Source). **Let's Go!!!**
 
 [![Go Report Card](https://goreportcard.com/badge/github.com/Caknoooo/go-gin-clean-starter)](https://goreportcard.com/report/github.com/Caknoooo/go-gin-clean-starter) [![Go Reference](https://pkg.go.dev/badge/github.com/Caknoooo/go-gin-clean-starter.svg)](https://pkg.go.dev/github.com/Caknoooo/go-gin-clean-starter) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT) [![Release](https://img.shields.io/badge/release-v2.2.0-green.svg)](https://github.com/Caknoooo/go-gin-clean-starter/releases) <img align="right" width="200" height="200" alt="Go Gin Clean Architecture" src="https://github.com/user-attachments/assets/b7e2f353-bb6b-4ef1-88e9-6ab9bf2b8327" />
 
-[![Go Version](https://img.shields.io/badge/Go-%3E%3D%201.20-blue.svg)](https://golang.org/) [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-%3E%3D%2015.0-blue.svg)](https://www.postgresql.org/) [![Docker](https://img.shields.io/badge/Docker-Supported-blue.svg)](https://www.docker.com/) [![Gin](https://img.shields.io/badge/Gin-Web%20Framework-red.svg)](https://gin-gonic.com/) [![GORM](https://img.shields.io/badge/GORM-ORM-green.svg)](https://gorm.io/)
+[![Go Version](https://img.shields.io/badge/Go-%3E%3D%201.26.12-blue.svg)](https://golang.org/) [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-%3E%3D%2015.0-blue.svg)](https://www.postgresql.org/) [![Docker](https://img.shields.io/badge/Docker-Supported-blue.svg)](https://www.docker.com/) [![Gin](https://img.shields.io/badge/Gin-Web%20Framework-red.svg)](https://gin-gonic.com/) [![GORM](https://img.shields.io/badge/GORM-ORM-green.svg)](https://gorm.io/)
 
 ## Introduction 👋
-> This project implements **Clean Architecture** principles with the Controller–Service–Repository pattern. This approach emphasizes clear separation of responsibilities across different layers in Golang applications. The architecture helps keep the codebase clean, testable, and scalable by dividing application logic into distinct modules with well-defined boundaries.
+> This template is a **modular monolith** built with **Hexagonal / Clean Architecture**. It runs as one application, but every module owns its domain, use cases, and adapters, so a module can be moved into its own service when it needs to scale separately.
 
-<img width="1485" height="610" alt="Image" src="https://github.com/user-attachments/assets/918adf6d-9dc4-47fa-b9a6-3a10ca1e5242" />
+## Architecture 🏛️
+
+```
+cmd/
+  api/                  HTTP server
+  migrate/              database migrations
+  seed/                 demo data
+  script/               one-off scripts
+internal/
+  app/                  composition root, the only place that wires everything together
+  modules/
+    user/
+      domain/           entities and business rules
+      application/      use cases and the ports they need
+      contract/         what other modules may use
+      adapter/          http, postgres
+      module.go
+    auth/               same layout
+  platform/             config, http server, postgres, migrator, mailer, logger
+  shared/               errors shared by every layer
+  testkit/              in-memory stores and Postgres helpers for tests
+migrations/             versioned SQL files
+```
+
+**Rules**, enforced by `internal/architecture_test.go`:
+
+| Package | May depend on |
+|---|---|
+| `domain`, `contract` | standard library, `uuid`, `internal/shared` |
+| `application` | its own `domain` and `contract`, plus the `contract` of other modules |
+| `adapter` | its own module, `internal/platform`, external libraries |
+| `platform` | external libraries, never a module |
+
+**Moving a module into its own service:** other modules only know its `contract` interface. Implement that interface with an HTTP or gRPC client and swap it in `internal/app/app.go`. Two things then need redesigning, because they rely on one shared database: the transaction in the password reset flow and the foreign key from `refresh_tokens` to `users`.
+
+**Running several instances:** the API keeps sessions in Postgres, writes logs to stdout, takes a lock while migrating, and shuts down gracefully. `/healthz` is the liveness probe and `/readyz` is the readiness probe. Outgoing email waits in an in-memory queue, so messages that are still queued are lost if the process crashes. Replace `mailer.Sender` with a message broker or an outbox table when that matters.
+
+**Background reading:** Parnas, *On the Criteria To Be Used in Decomposing Systems into Modules* (1972); Cockburn, *Hexagonal Architecture* (2005); Martin, *Clean Architecture* (2017); Ghemawat et al., *Towards Modern Development of Cloud Applications* (HotOS 2023).
 
 ## Quick Start 🚀
 
 ### Prerequisites
-- Go Version `>= go 1.20`
-- PostgreSQL Version `>= version 15.0`
+- Go `>= 1.26.12`
+- PostgreSQL `>= 15`, or Docker
 
 ### Installation
-1. Clone the repository or **Use This Template**
-   ```bash
-   git clone https://github.com/Caknoooo/go-gin-clean-starter.git
-   ```
-2. Navigate to the project directory:
-   ```bash
-   cd go-gin-clean-starter
-   ```
-3. Copy the example environment file and configure it:
-   ```bash 
-   cp .env.example .env
-   ```
-4. Install dependencies:
-   ```bash
-   make dep
-   ```
-
-## Running the Application 🏃‍♂️
-
-There are two ways to run the application:
+```bash
+git clone https://github.com/Caknoooo/go-gin-clean-starter.git
+cd go-gin-clean-starter
+cp .env.example .env
+```
+Fill in `.env`. `JWT_SECRET` is required, and must be at least 32 characters when `APP_ENV=production`.
 
 ### Option 1: With Docker
-1. Configure `.env` with your PostgreSQL credentials:
-   ```bash
-   DB_HOST=localhost
-   DB_USER=postgres
-   DB_PASS=your_password
-   DB_NAME=your_database
-   DB_PORT=5432
-   ```
-2. Build and start Docker containers:
-   ```bash
-   make init-docker
-   ```
-3. Run migrations and seeders:
-   ```bash
-   make migrate-seed-docker
-   ```
-4. The application will be available at `http://localhost:<port>`
-
-**Docker Migration Commands:**
 ```bash
-make migrate-docker                                 # Run migrations in Docker
-make migrate-status-docker                          # Show migration status in Docker
-make migrate-rollback-docker                        # Rollback last batch in Docker
-make migrate-rollback-batch-docker batch=<number>   # Rollback batch in Docker
-make migrate-rollback-all-docker                    # Rollback all in Docker
-make migrate-create-docker name=<name>              # Create migration in Docker
+make init-docker
+make migrate-seed-docker
 ```
 
 ### Option 2: Without Docker
-1. Configure `.env` with your PostgreSQL credentials:
-   ```bash
-   DB_HOST=localhost
-   DB_USER=postgres
-   DB_PASS=your_password
-   DB_NAME=your_database
-   DB_PORT=5432
-   ```
-2. Run the application:
-   ```bash
-   make migrate      # Run migrations
-   make seed         # Run seeders (optional)
-   make migrate-seed # Run Migrations + Seeder
-   make run          # Start the application
-   ```
-
-## Available Make Commands 🚀
-The project includes a comprehensive Makefile with the following commands:
-
-### Development Commands
 ```bash
-make dep          # Install and tidy dependencies
-make run          # Run the application locally
-make build        # Build the application binary
-make run-build    # Build and run the application
+make migrate-seed
+make run
 ```
 
-### Migration Commands
+The API is available at `http://localhost:8888`, or the port set in `GOLANG_PORT`.
+
+### Production image
+```bash
+make build-image
+```
+The image contains `/api` and `/migrate`. Run `/migrate up` once per release before starting the API.
+
+## Make Commands 🛠️
+
+```bash
+make run                                    # Run the API
+make build                                  # Build every command into bin/
+make test                                   # Run tests without a database
+make test-integration                       # Run tests against a temporary Postgres container
+make test-race                              # Run tests with the race detector
+make module name=<module_name>              # Generate a module, add table=<name> for an irregular plural
+make script name=example_script             # Run a script from cmd/script
+```
+
+### Migrations
 ```bash
 make migrate                                # Run all pending migrations
 make migrate-status                         # Show migration status
 make migrate-rollback                       # Rollback the last batch
-make migrate-rollback-batch batch=<number>  # Rollback specific batch
+make migrate-rollback-batch batch=<number>  # Rollback a specific batch
 make migrate-rollback-all                   # Rollback all migrations
-make migrate-create name=<migration_name>   # Create new migration file
+make migrate-create name=<migration_name>   # Create a new migration
+make seed                                   # Create demo accounts, refused in production
 ```
+Every command has a `-docker` variant, for example `make migrate-docker`.
 
-**Migration Examples:**
-```bash
-make migrate                                 # Run migrations
-make migrate-status                          # Check migration status
-make migrate-rollback                        # Rollback last batch
-make migrate-rollback-batch batch=2          # Rollback batch 2
-make migrate-rollback-all                    # Rollback all migrations
-make migrate-create name=create_posts_table  # Create migration with entity
-```
+Migrations are pairs of `.up.sql` and `.down.sql` files, grouped in batches like Laravel. Each one runs in a transaction. A name such as `create_posts_table` starts with a ready-made `CREATE TABLE`.
 
-**Note:** When creating a migration with format `create_*_table`, the system will automatically:
-- Create the entity file in `database/entities/`
-- Add the entity to the migration file
-- Add the entity to `database/migration.go` AutoMigrate section
-
-### Module Generation Commands
-```bash
-make module name=<module_name>  # Generate a new module with all necessary files
-```
-
-**Example:**
+### Creating a module
 ```bash
 make module name=product
 ```
+This generates a working module with a domain, use cases, HTTP and Postgres adapters, a test, and a migration. The command prints the three lines that wire it into `internal/app`.
 
-This command will automatically create a complete module structure including:
-- Controller (`product_controller.go`)
-- Service (`product_service.go`) 
-- Repository (`product_repository.go`)
-- DTO (`product_dto.go`)
-- Validation (`product_validation.go`)
-- Routes (`routes.go`)
-- Test files for all components
-- Query directory (for custom queries)
+## Endpoints 🔐
 
-## Advanced Usage 🔧
+| Method | Path | Access |
+|---|---|---|
+| POST | `/api/auth/register`, `/login`, `/refresh` | Public |
+| POST | `/api/auth/logout` | Logged in |
+| POST | `/api/auth/send-verification-email`, `/verify-email` | Public |
+| POST | `/api/auth/send-password-reset`, `/reset-password` | Public |
+| GET | `/api/user/me` | Logged in |
+| GET | `/api/user` | Admin |
+| PUT, DELETE | `/api/user/:id` | Account owner or admin |
 
-### Running Migrations, Seeders, and Scripts
-You can run migrations, seed the database, and execute scripts while keeping the application running:
+Resetting a password ends every session of that account, and each reset token works once.
 
-```bash
-go run cmd/main.go --migrate:run --seed --run --script:example_script
-```
+## AI Coding Agents 🤖
 
-**Available flags:**
-- `--migrate` or `--migrate:run`: Apply all pending migrations
-- `--migrate:status`: Show migration status
-- `--migrate:rollback`: Rollback the last batch
-- `--migrate:rollback <batch_number>`: Rollback specific batch
-- `--migrate:rollback:all`: Rollback all migrations
-- `--migrate:create:<migration_name>`: Create new migration file
-- `--seed`: Seed the database with initial data
-- `--script:example_script`: Run the specified script (replace `example_script` with your script name)
-- `--run`: Keep the application running after executing the commands above
+`AGENTS.md` describes the architecture, conventions, and commands for AI tools. `CLAUDE.md` imports it for Claude Code. Step-by-step skills live in `.claude/skills`, and `.agents/skills` links to the same folder for tools that look there.
 
-### Individual Commands
+| Skill | Use it to |
+|---|---|
+| `create-module` | Add a new feature or resource |
+| `add-endpoint` | Extend an existing module |
+| `create-migration` | Change the database schema |
+| `use-another-module` | Share data between modules through a contract |
+| `write-tests` | Test against in-memory stores and Postgres |
 
-#### Database Migration
-```bash
-go run cmd/main.go --migrate:run                        # Run all pending migrations
-go run cmd/main.go --migrate:status                     # Show migration status
-go run cmd/main.go --migrate:rollback                   # Rollback last batch
-go run cmd/main.go --migrate:rollback 2                 # Rollback batch 2
-go run cmd/main.go --migrate:rollback:all               # Rollback all migrations
-go run cmd/main.go --migrate:create:create_posts_table  # Create migration
-```
+## Upgrading from v2 ⬆️
 
-**Migration System Features:**
-- **Batch-based migrations**: Similar to Laravel, migrations are grouped in batches
-- **Automatic entity creation**: When creating migration with format `create_*_table`, the system will:
-  - Automatically create entity file in `database/entities/`
-  - Add entity to migration file's AutoMigrate
-  - Add entity to `database/migration.go` AutoMigrate section
-- **Rollback support**: Rollback by batch or rollback all migrations
-- **Status tracking**: View which migrations have been run and their batch numbers
-
-#### Database Seeding
-```bash
-go run cmd/main.go --seed
-```
-This command will populate the database with initial data using the seeders defined in your application.
-
-#### Script Execution
-```bash
-go run cmd/main.go --script:example_script
-```
-Replace `example_script` with the actual script name in **script.go** at the script folder.
-
-> **Note:** If you need the application to continue running after performing migrations, seeding, or executing a script, always append the `--run` option.
-
-
-## Logs Feature 📋
-
-The application includes a built-in logging system that allows you to monitor and track system queries. You can access the logs through a modern, user-friendly interface.
-
-### Accessing Logs
-To view the logs:
-1. Make sure the application is running
-2. Open your browser and navigate to:
-```bash
-http://your-domain/logs
-```
-
-![Logs Interface](https://github.com/user-attachments/assets/adda0afb-a1e4-4e05-b44e-87225fe63309)
-
-### Features
-- **Monthly Filtering**: Filter logs by selecting different months
-- **Real-time Refresh**: Instantly refresh logs with the refresh button
-- **Expandable Entries**: Click on any log entry to view its full content
-- **Modern UI**: Clean and responsive interface with glass-morphism design
+- **Database:** existing databases work as they are. The migration history table and migration names are unchanged, so `make migrate` only applies what is new.
+- **Commands:** `go run cmd/main.go --migrate:run` is now `go run ./cmd/migrate up`. The `make` targets keep their names.
+- **Code:** packages moved under `internal/`, so custom modules have to be ported. Generate one with `make module` and move the logic over.
+- **Removed:** the unused `/logs` page template, the AES and file upload helpers, and query logs written to local files.
 
 ## 📖 Documentation
 
@@ -248,6 +178,5 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 - [Gin Web Framework](https://gin-gonic.com/)
 - [GORM](https://gorm.io/)
-- [Samber/do](https://github.com/samber/do) for dependency injection
 - [Go Playground Validator](https://github.com/go-playground/validator)
 - [Testify](https://github.com/stretchr/testify) for testing
