@@ -1,0 +1,11 @@
+.git
+.github
+.idea
+.env
+*.log
+bin
+config/logs
+docker/air/tmp
+coverage.out
+.claude
+.agents

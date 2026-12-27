@@ -3,9 +3,11 @@ tmp_dir = "docker/air/tmp"
 
 [build]
   bin = "docker/air/tmp/main"
-  cmd = "go build -o docker/air/tmp/main cmd/main.go"
-  include_ext = ["go"]
-  exclude_dir = ["vendor", "tmp"]
+  cmd = "go build -o docker/air/tmp/main ./cmd/api"
+  include_ext = ["go", "sql", "json"]
+  exclude_dir = ["vendor", "tmp", "docker", "config"]
+  send_interrupt = true
+  kill_delay = "2s"
 
 [log]
   level = "debug"

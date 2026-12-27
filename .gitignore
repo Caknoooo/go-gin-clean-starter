@@ -1,5 +1,10 @@
+.env
 *.env
+*.log
+.idea/
+bin/
+coverage.out
 storage/
 assets/
 volumes/
-.idea/
+.claude/settings.local.json
