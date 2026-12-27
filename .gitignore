@@ -8,3 +8,4 @@ storage/
 assets/
 volumes/
 .claude/settings.local.json
+website/
